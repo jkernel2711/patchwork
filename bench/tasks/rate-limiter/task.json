@@ -1,0 +1,6 @@
+{
+  "title": "Users stay blocked forever",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "Once someone hits the rate limit and their app keeps retrying, they never get unblocked, even minutes later. Only requests that were allowed should count towards the limit. The wait time we send back is wrong too: it should be how many ms until the next request would be allowed."
+}

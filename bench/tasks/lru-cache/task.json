@@ -1,0 +1,6 @@
+{
+  "title": "Cache throws away items in active use",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "Our cache keeps evicting entries we just read, while entries nobody has touched for ages stay in it. It is supposed to be least recently used. Updating an existing key when the cache is full also throws out some other entry for no reason."
+}

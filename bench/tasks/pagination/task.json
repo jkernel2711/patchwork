@@ -1,0 +1,6 @@
+{
+  "title": "The last page of results is missing",
+  "lang": "Python",
+  "kind": "bug",
+  "request": "With 25 results and 10 per page we only show 2 pages, so the last 5 results cannot be reached. Asking for a page past the end should give the last page, and page 0 or below should give the first."
+}

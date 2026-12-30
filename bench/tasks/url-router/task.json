@@ -1,0 +1,6 @@
+{
+  "title": "/users/new opens the wrong page",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "Going to /users/new shows the user profile page instead of the sign-up page, because /users/:id was registered first. A fixed path should always win over a parameter, whatever order the routes were added in. Names with spaces also come through as %20 in the params."
+}

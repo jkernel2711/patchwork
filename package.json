@@ -1,0 +1,13 @@
+{
+  "name": "patchwork",
+  "version": "1.0.0",
+  "description": "A local coding agent that has to prove its fix before you see it.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js",
+    "bench": "node bench/run.js"
+  }
+}

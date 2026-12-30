@@ -1,0 +1,810 @@
+[
+ {
+  "task": "build-order",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:09:10.634Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 7,
+  "tokens": 939,
+  "prompt": 16181,
+  "rejections": 0,
+  "seconds": 18,
+  "changes": [
+   {
+    "path": "installer/order.py",
+    "before": "class CircularDependency(Exception):\n    pass\n\n\ndef install_order(target, needs):\n    \"\"\"Packages to install for target, dependencies first.\"\"\"\n    order = []\n    visited = set()\n\n    def visit(name):\n        if name in visited:\n            raise CircularDependency(name)\n        visited.add(name)\n        for dep in needs.get(name, []):\n            visit(dep)\n        order.append(name)\n\n    visit(target)\n    return order\n",
+    "after": "class CircularDependency(Exception):\n    pass\n\n\ndef install_order(target, needs):\n    \"\"\"Packages to install for target, dependencies first.\"\"\"\n    order = []\n    visited = set()\n    currently_visiting = set()\n\n    def visit(name):\n        if name in currently_visiting:\n            raise CircularDependency(name)\n        if name in visited:\n            return\n\n        currently_visiting.add(name)\n        for dep in needs.get(name, []):\n            visit(dep)\n        currently_visiting.remove(name)\n        visited.add(name)\n        order.append(name)\n\n    visit(target)\n    return order\n"
+   },
+   {
+    "path": "tests/test_repro.py",
+    "before": null,
+    "after": "import unittest\nfrom installer.order import install_order, CircularDependency\n\nclass TestCircularDependency(unittest.TestCase):\n    def test_no_circle_but_shared_dependency(self):\n        # app -> web, db\n        # web -> core\n        # db -> core\n        # This is NOT a circular dependency.\n        needs = {\n            'app': ['web', 'db'],\n            'web': ['core'],\n            'db': ['core'],\n            'core': []\n        }\n        # The order should be core, then (web and db in some order), then app.\n        # Since core is needed by both, it should only appear once.\n        # The requirement says: \"each package should be listed only once, after the things it needs.\"\n        # A valid order for this is ['core', 'web', 'db', 'app'] or ['core', 'db', 'web', 'app']\n        \n        result = install_order('app', needs)\n        \n        self.assertEqual(len(result), 4)\n        self.assertEqual(result.count('core'), 1)\n        self.assertEqual(result.count('web'), 1)\n        self.assertEqual(result.count('db'), 1)\n        self.assertEqual(result.count('app'), 1)\n        \n        # Check dependencies\n        self.assertTrue(result.index('core') < result.index('web'))\n        self.assertTrue(result.index('core') < result.index('db'))\n        self.assertTrue(result.index('web') < result.index('app'))\n        self.assertTrue(result.index('db') < result.index('app'))\n\n    def test_actual_circle(self):\n        needs = {\n            'a': ['b'],\n            'b': ['c'],\n            'c': ['a']\n        }\n        with self.assertRaises(CircularDependency):\n            install_order('a', needs)\n\nif __name__ == '__main__':\n    unittest.main()\n"
+   }
+  ]
+ },
+ {
+  "task": "calendar-merge",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:09:28.371Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 7,
+  "tokens": 838,
+  "prompt": 18448,
+  "rejections": 0,
+  "seconds": 16,
+  "changes": [
+   {
+    "path": "calendar_app/busy.py",
+    "before": "\"\"\"Busy blocks. Times are minutes since midnight, as (start, end).\"\"\"\n\n\ndef merge(meetings):\n    blocks = []\n    for start, end in sorted(meetings):\n        if blocks and start < blocks[-1][1]:\n            blocks[-1] = (blocks[-1][0], end)\n        else:\n            blocks.append((start, end))\n    return blocks\n",
+    "after": "\"\"\"Busy blocks. Times are minutes since midnight, as (start, end).\"\"\"\n\n\ndef merge(meetings):\n    blocks = []\n    for start, end in sorted(meetings):\n        if blocks and start <= blocks[-1][1]:\n            blocks[-1] = (blocks[-1][0], max(blocks[-1][1], end))\n        else:\n            blocks.append((start, end))\n    return blocks\n"
+   },
+   {
+    "path": "tests/test_issue.py",
+    "before": null,
+    "after": "import unittest\nfrom calendar_app.busy import merge\nfrom calendar_app.free import free_slots\n\n\nclass TestCalendarIssue(unittest.TestCase):\n    def test_workshop_and_call(self):\n        # 9:00 to 12:00 is (9*60, 12*60) = (540, 720)\n        # 10:00 to 10:30 is (10*60, 10*60 + 30) = (600, 630)\n        meetings = [(540, 720), (600, 630)]\n        # Expected: one busy block from 540 to 720\n        self.assertEqual(merge(meetings), [(540, 720)])\n\n    def test_back_to_back(self):\n        # 10:00 to 11:00 and 11:00 to 12:00\n        meetings = [(600, 660), (660, 720)]\n        # Expected: one busy block from 600 to 720\n        self.assertEqual(merge(meetings), [(600, 720)])\n\n    def test_workshop_and_call_free_slots(self):\n        # 9:00 to 12:00 and 10:00 to 10:30\n        meetings = [(540, 720), (600, 630)]\n        # Day from 8:00 (480) to 13:00 (780)\n        # Expected free slots: (480, 540) and (720, 780)\n        self.assertEqual(free_slots(meetings, 480, 780), [(480, 540), (720, 780)])\n\nif __name__ == '__main__':\n    unittest.main()\n"
+   }
+  ]
+ },
+ {
+  "task": "cart-totals",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:09:44.504Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 10,
+  "tokens": 1155,
+  "prompt": 33809,
+  "rejections": 0,
+  "seconds": 21,
+  "changes": [
+   {
+    "path": "src/cart.js",
+    "before": "import { percent } from './money.js';\nimport { discountFor } from './coupons.js';\n\nexport function summarize(items, { taxRate = 0, coupon = null } = {}) {\n  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);\n  const discount = discountFor(coupon, subtotal);\n  const tax = percent(subtotal, taxRate);\n  return { subtotal, discount, tax, total: subtotal - discount + tax };\n}\n",
+    "after": "import { percent } from './money.js';\nimport { discountFor } from './coupons.js';\n\nexport function summarize(items, { taxRate = 0, coupon = null } = {}) {\n  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);\n  const discount = discountFor(coupon, subtotal);\n  const tax = percent(subtotal - discount, taxRate);\n  return { subtotal, discount, tax, total: subtotal - discount + tax };\n}\n"
+   },
+   {
+    "path": "src/coupons.js",
+    "before": "import { percent } from './money.js';\n\nexport function discountFor(coupon, subtotal) {\n  if (!coupon) return 0;\n  if (coupon.type === 'percent') return percent(subtotal, coupon.value);\n  if (coupon.type === 'fixed') return coupon.value;\n  throw new Error('Unknown coupon type: ' + coupon.type);\n}\n",
+    "after": "import { percent } from './money.js';\n\nexport function discountFor(coupon, subtotal) {\n  if (!coupon) return 0;\n  let discount = 0;\n  if (coupon.type === 'percent') discount = percent(subtotal, coupon.value);\n  if (coupon.type === 'fixed') discount = coupon.value;\n  if (discount > subtotal) discount = subtotal;\n  return discount;\n}\n"
+   },
+   {
+    "path": "test/bug_repro.test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { summarize } from '../src/cart.js';\n\ntest('percentage coupon applies tax after discount', () => {\n  // subtotal = 1000\n  // 10% coupon = 100 discount\n  // price after coupon = 900\n  // 10% tax on 900 = 90\n  // total = 900 + 90 = 990\n  const s = summarize([{ price: 1000, qty: 1 }], { taxRate: 10, coupon: { type: 'percent', value: 10 } });\n  assert.equal(s.subtotal, 1000);\n  assert.equal(s.discount, 100);\n  assert.equal(s.tax, 90);\n  assert.equal(s.total, 990);\n});\n\ntest('coupon larger than order does not make total negative', () => {\n  // subtotal = 1000\n  // fixed coupon = 1500\n  // discount should be capped at 1000\n  // total should be 0 (or at least not negative)\n  const s = summarize([{ price: 1000, qty: 1 }], { coupon: { type: 'fixed', value: 1500 } });\n  assert.equal(s.total, 0);\n});\n\ntest('percentage coupon larger than 100% does not make total negative', () => {\n  // subtotal = 1000\n  // 150% coupon = 1500 discount\n  // total should be 0\n  const s = summarize([{ price: 1000, qty: 1 }], { taxRate: 10, coupon: { type: 'percent', value: 150 } });\n  assert.equal(s.total, 0);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "csv-reader",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:10:06.097Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 11,
+  "tokens": 1015,
+  "prompt": 37555,
+  "rejections": 0,
+  "seconds": 19,
+  "changes": [
+   {
+    "path": "src/csv.js",
+    "before": "/** Turns CSV text into rows of strings. */\nexport function parseRows(text) {\n  return text\n    .split('\\n')\n    .filter(line => line.length > 0)\n    .map(line => line.split(',').map(cell => cell.replace(/^\"|\"$/g, '')));\n}\n",
+    "after": "/** Turns CSV text into rows of strings. */\nexport function parseRows(text) {\n  const rows = [];\n  let currentRow = [];\n  let currentCell = '';\n  let inQuotes = false;\n\n  // Normalize line endings to \\n and handle CRLF\n  const normalizedText = text.replace(/\\r\\n/g, '\\n').replace(/\\r/g, '\\n');\n\n  for (let i = 0; i < normalizedText.length; i++) {\n    const char = normalizedText[i];\n    const nextChar = normalizedText[i + 1];\n\n    if (inQuotes) {\n      if (char === '\"' && nextChar === '\"') {\n        // Escaped quote\n        currentCell += '\"';\n        i++; // Skip next quote\n      } else if (char === '\"') {\n        // End of quoted field\n        inQuotes = false;\n      } else {\n        currentCell += char;\n      }\n    } else {\n      if (char === '\"') {\n        inQuotes = true;\n      } else if (char === ',') {\n        // End of cell\n        currentRow.push(currentCell);\n        currentCell = '';\n      } else if (char === '\\n') {\n        // End of row\n        currentRow.push(currentCell);\n        rows.push(currentRow);\n        currentRow = [];\n        currentCell = '';\n      } else {\n        currentCell += char;\n      }\n    }\n  }\n\n  // Add last cell and row if not empty\n  if (currentCell !== '' || currentRow.length > 0) {\n    currentRow.push(currentCell);\n    rows.push(currentRow);\n  }\n\n  return rows;\n}\n"
+   },
+   {
+    "path": "test/buggy_csv.test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { toRecords } from '../src/import.js';\n\ntest('complex CSV with quotes, commas and line breaks', () => {\n  const csv = 'name,note,age\\n\"Doe, John\",\"He said, \\\\\"Hello!\\\\\"\",30\\n\"Jane\\nDoe\",Simple,25\\n';\n  // Note: The request says \"a quote inside is written twice\". \n  // In standard CSV, a quote inside a quoted field is represented by two double quotes.\n  // Let's try the standard way: \"Doe, John\",\"He said, \"\"Hello!\"\"\",30\n  const csvStandard = 'name,note,age\\n\"Doe, John\",\"He said, \"\"Hello!\"\"\",30\\n\"Jane\\nDoe\",Simple,25\\n';\n  \n  const expected = [\n    { name: 'Doe, John', note: 'He said, \"Hello!\"', age: '30' },\n    { name: 'Jane\\nDoe', note: 'Simple', age: '25' }\n  ];\n  \n  assert.deepEqual(toRecords(csvStandard), expected);\n});\n\ntest('Windows CRLF line endings', () => {\n  const csv = 'name,age\\r\\nAda,36\\r\\nBob,25\\r\\n';\n  const expected = [\n    { name: 'Ada', age: '36' },\n    { name: 'Bob', age: '25' }\n  ];\n  assert.deepEqual(toRecords(csv), expected);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "durations",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:10:25.678Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 13,
+  "tokens": 786,
+  "prompt": 31595,
+  "rejections": 0,
+  "seconds": 14,
+  "changes": [
+   {
+    "path": "tests/test_parse_duration_combined.py",
+    "before": null,
+    "after": "import unittest\nfrom timer.duration import parse_duration\n\nclass TestParseDurationCombined(unittest.TestCase):\n    def test_combined_units(self):\n        self.assertEqual(parse_duration('1h30m'), 3600 + 30 * 60)\n        self.assertEqual(parse_duration('2d 4h'), 2 * 86400 + 4 * 3600)\n        self.assertEqual(parse_duration('1h'), 3600)\n        self.assertEqual(parse_duration('30s'), 30)\n\n    def test_invalid_formats(self):\n        with self.assertRaises(ValueError):\n            parse_duration('1h30')\n        with self.assertRaises(ValueError):\n            parse_duration('5x')\n        with self.assertRaises(ValueError):\n            parse_duration('')\n        with self.assertRaises(ValueError):\n            parse_duration(' ')\n        with self.assertRaises(ValueError):\n            parse_duration('1h 30')\n"
+   },
+   {
+    "path": "timer/duration.py",
+    "before": "UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}\n\n\ndef parse_duration(text):\n    \"\"\"Seconds in a duration such as '45s' or '2h'.\"\"\"\n    return int(text[:-1]) * UNITS[text[-1]]\n",
+    "after": "import re\n\nUNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}\n\ndef parse_duration(text):\n    \"\"\"Seconds in a duration such as '45s' or '2h'.\"\"\"\n    text = text.strip()\n    if not text:\n        raise ValueError(\"Empty duration\")\n\n    # Regex to find all occurrences of (number)(unit)\n    # \\d+ matches one or more digits\n    # [smhd] matches one of the units\n    pattern = r'(\\d+)([smhd])'\n    matches = re.findall(pattern, text)\n\n    # Check if the matches cover the entire string (ignoring spaces)\n    # We reconstruct the string from matches and compare it with the input (without spaces)\n    reconstructed = \"\".join(f\"{m[0]}{m[1]}\" for m in matches)\n    stripped_input = text.replace(\" \", \"\")\n\n    if not matches or reconstructed != stripped_input:\n        raise ValueError(f\"Invalid duration format: {text}\")\n\n    total_seconds = 0\n    for amount, unit in matches:\n        total_seconds += int(amount) * UNITS[unit]\n\n    return total_seconds\n"
+   }
+  ]
+ },
+ {
+  "task": "event-bus",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:10:40.262Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 12,
+  "tokens": 1126,
+  "prompt": 38442,
+  "rejections": 0,
+  "seconds": 19,
+  "changes": [
+   {
+    "path": "src/bus.js",
+    "before": "export class Bus {\n  #listeners = new Map();\n\n  on(event, fn) {\n    if (!this.#listeners.has(event)) this.#listeners.set(event, []);\n    this.#listeners.get(event).push(fn);\n    return () => this.off(event, fn);\n  }\n\n  once(event, fn) {\n    const wrapper = (...args) => {\n      this.off(event, wrapper);\n      fn(...args);\n    };\n    return this.on(event, wrapper);\n  }\n\n  off(event, fn) {\n    const list = this.#listeners.get(event);\n    if (!list) return;\n    const i = list.indexOf(fn);\n    list.splice(i, 1);\n  }\n\n  emit(event, ...args) {\n    const list = this.#listeners.get(event) || [];\n    list.forEach(fn => fn(...args));\n    return list.length > 0;\n  }\n}\n",
+    "after": "export class Bus {\n  #listeners = new Map();\n\n  on(event, fn) {\n    if (!this.#listeners.has(event)) this.#listeners.set(event, []);\n    this.#listeners.get(event).push(fn);\n    return () => this.off(event, fn);\n  }\n\n  once(event, fn) {\n    const wrapper = (...args) => {\n      this.off(event, wrapper);\n      fn(...args);\n    };\n    wrapper.original = fn;\n    return this.on(event, wrapper);\n  }\n\n  off(event, fn) {\n    const list = this.#listeners.get(event);\n    if (!list) return;\n    \n    for (let i = 0; i < list.length; i++) {\n      const listener = list[i];\n      if (listener === fn || listener.original === fn) {\n        list.splice(i, 1);\n        return;\n      }\n    }\n  }\n\n  emit(event, ...args) {\n    const list = [...(this.#listeners.get(event) || [])];\n    list.forEach(fn => fn(...args));\n    return list.length > 0;\n  }\n}\n"
+   },
+   {
+    "path": "test/bug_repro.test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Bus } from '../src/bus.js';\n\ntest('once listener does not prevent subsequent listeners from being called', () => {\n  const bus = new Bus();\n  let n = 0;\n  bus.once('x', () => n++);\n  bus.on('x', () => n++);\n  bus.emit('x');\n  assert.equal(n, 2);\n});\n\ntest('off works for once listeners', () => {\n  const bus = new Bus();\n  let n = 0;\n  const fn = () => n++;\n  bus.once('x', fn);\n  bus.off('x', fn);\n  bus.emit('x');\n  assert.equal(n, 0);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "lru-cache",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:10:59.791Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 4,
+   "failed": 0
+  },
+  "steps": 11,
+  "tokens": 1032,
+  "prompt": 24637,
+  "rejections": 0,
+  "seconds": 17,
+  "changes": [
+   {
+    "path": "src/cache.js",
+    "before": "export class Cache {\n  constructor(limit) {\n    if (!(limit > 0)) throw new RangeError('limit must be positive');\n    this.limit = limit;\n    this.map = new Map();\n    this.hits = 0;\n    this.misses = 0;\n  }\n\n  get(key) {\n    if (!this.map.has(key)) { this.misses++; return undefined; }\n    this.hits++;\n    return this.map.get(key);\n  }\n\n  set(key, value) {\n    if (this.map.size >= this.limit) {\n      const oldest = this.map.keys().next().value;\n      this.map.delete(oldest);\n    }\n    this.map.set(key, value);\n    return this;\n  }\n\n  has(key) { return this.map.has(key); }\n  get size() { return this.map.size; }\n}\n",
+    "after": "export class Cache {\n  constructor(limit) {\n    if (!(limit > 0)) throw new RangeError('limit must be positive');\n    this.limit = limit;\n    this.map = new Map();\n    this.hits = 0;\n    this.misses = 0;\n  }\n\n  get(key) {\n    if (!this.map.has(key)) { this.misses++; return undefined; }\n    this.hits++;\n    const value = this.map.get(key);\n    this.map.delete(key);\n    this.map.set(key, value);\n    return value;\n  }\n\n  set(key, value) {\n    if (this.map.has(key)) {\n      this.map.delete(key);\n    } else if (this.map.size >= this.limit) {\n      const oldest = this.map.keys().next().value;\n      this.map.delete(oldest);\n    }\n    this.map.set(key, value);\n    return this;\n  }\n\n  has(key) { return this.map.has(key); }\n  get size() { return this.map.size; }\n}\n"
+   },
+   {
+    "path": "test/lru_test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Cache } from '../src/cache.js';\n\ntest('LRU behavior: get should update recency', () => {\n  const c = new Cache(2);\n  c.set('a', 1);\n  c.set('b', 2);\n  \n  // Access 'a', making 'b' the least recently used\n  c.get('a');\n  \n  // Add 'c', should evict 'b'\n  c.set('c', 3);\n  \n  assert.equal(c.has('a'), true, 'a should still be in cache');\n  assert.equal(c.has('b'), false, 'b should have been evicted');\n  assert.equal(c.has('c'), true, 'c should be in cache');\n});\n\ntest('set should update recency if key already exists', () => {\n  const c = new Cache(2);\n  c.set('a', 1);\n  c.set('b', 2);\n  \n  // Update 'a', making 'b' the least recently used\n  c.set('a', 10);\n  \n  // Add 'c', should evict 'b'\n  c.set('c', 3);\n  \n  assert.equal(c.has('a'), true, 'a should still be in cache');\n  assert.equal(c.has('b'), false, 'b should have been evicted');\n  assert.equal(c.has('c'), true, 'c should be in cache');\n});\n\ntest('set should not evict if updating existing key and at limit', () => {\n  const c = new Cache(2);\n  c.set('a', 1);\n  c.set('b', 2);\n  \n  // Update 'a' (already at limit)\n  c.set('a', 10);\n  \n  assert.equal(c.size, 2, 'size should still be 2');\n  assert.equal(c.has('a'), true);\n  assert.equal(c.has('b'), true);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "pagination",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:11:17.039Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 8,
+  "tokens": 837,
+  "prompt": 12151,
+  "rejections": 0,
+  "seconds": 13,
+  "changes": [
+   {
+    "path": "results/pager.py",
+    "before": "class Page:\n    def __init__(self, items, number, pages, total):\n        self.items = items\n        self.number = number\n        self.pages = pages\n        self.total = total\n\n    @property\n    def has_next(self):\n        return self.number < self.pages\n\n    @property\n    def has_previous(self):\n        return self.number > 1\n\n\ndef paginate(rows, number=1, size=10):\n    if size < 1:\n        raise ValueError('size must be at least 1')\n    total = len(rows)\n    pages = total // size\n    start = (number - 1) * size\n    return Page(rows[start:start + size], number, pages, total)\n",
+    "after": "class Page:\n    def __init__(self, items, number, pages, total):\n        self.items = items\n        self.number = number\n        self.pages = pages\n        self.total = total\n\n    @property\n    def has_next(self):\n        return self.number < self.pages\n\n    @property\n    def has_previous(self):\n        return self.number > 1\n\n\ndef paginate(rows, number=1, size=10):\n    if size < 1:\n        raise ValueError('size must be at least 1')\n    total = len(rows)\n    if total == 0:\n        return Page([], 1, 0, 0)\n    \n    import math\n    pages = math.ceil(total / size)\n    \n    # Clamp number to [1, pages]\n    actual_number = max(1, min(number, pages))\n    \n    start = (actual_number - 1) * size\n    return Page(rows[start:start + size], actual_number, pages, total)\n"
+   },
+   {
+    "path": "tests/test_new_pager.py",
+    "before": null,
+    "after": "import unittest\nfrom results.pager import paginate\n\n\nclass PagerTest(unittest.TestCase):\n    def test_even(self):\n        p = paginate(list(range(20)), 2)\n        self.assertEqual(p.items, list(range(10, 20)))\n        self.assertEqual(p.pages, 2)\n        self.assertFalse(p.has_next)\n\n    def test_bad_size(self):\n        with self.assertRaises(ValueError):\n            paginate([], size=0)\n\n    def test_incomplete_last_page(self):\n        # 25 results, 10 per page should have 3 pages\n        p = paginate(list(range(25)), 1, 10)\n        self.assertEqual(p.pages, 3)\n        \n        # Check page 3\n        p3 = paginate(list(range(25)), 3, 10)\n        self.assertEqual(len(p3.items), 5)\n        self.assertFalse(p3.has_next)\n\n    def test_out_of_bounds_pages(self):\n        # Page past the end should give the last page\n        # 25 results, 10 per page -> 3 pages\n        p_too_high = paginate(list(range(25)), 5, 10)\n        self.assertEqual(p_too_high.number, 3)\n        self.assertEqual(len(p_too_high.items), 5)\n\n        # Page 0 or below should give the first page\n        p_too_low = paginate(list(range(25)), 0, 10)\n        self.assertEqual(p_too_low.number, 1)\n        self.assertEqual(len(p_too_low.items), 10)\n"
+   }
+  ]
+ },
+ {
+  "task": "rate-limiter",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:11:30.103Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 14,
+  "tokens": 3870,
+  "prompt": 50851,
+  "rejections": 0,
+  "seconds": 54,
+  "changes": [
+   {
+    "path": "src/limiter.js",
+    "before": "export class RateLimiter {\n  constructor({ max, windowMs, now = Date.now }) {\n    this.max = max;\n    this.windowMs = windowMs;\n    this.now = now;\n    this.log = new Map();\n  }\n\n  check(user) {\n    const t = this.now();\n    const recent = (this.log.get(user) || []).filter(x => t - x < this.windowMs);\n    recent.push(t);\n    this.log.set(user, recent);\n    const allowed = recent.length <= this.max;\n    return { allowed, remaining: Math.max(0, this.max - recent.length), retryAfter: allowed ? 0 : this.windowMs };\n  }\n}\n",
+    "after": "export class RateLimiter {\n  constructor({ max, windowMs, now = Date.now }) {\n    this.max = max;\n    this.windowMs = windowMs;\n    this.now = now;\n    this.log = new Map();\n  }\n\n  check(user) {\n    const t = this.now();\n    const recent = (this.log.get(user) || []).filter(x => t - x < this.windowMs);\n    \n    if (recent.length < this.max) {\n      recent.push(t);\n      this.log.set(user, recent);\n      return { allowed: true, remaining: this.max - recent.length, retryAfter: 0 };\n    }\n\n    // If we are at the limit, we don't add the current request to the log.\n    // We also need to calculate retryAfter.\n    // The next request will be allowed when the oldest request in the window falls out.\n    // The oldest request is at index 0.\n    // It will fall out when t - recent[0] >= windowMs, i.e., t >= recent[0] + windowMs.\n    // So retryAfter = (recent[0] + windowMs) - t.\n    // However, if we are already at the limit, we might need to wait for multiple requests to expire.\n    // But wait, the requirement says \"how many ms until the next request would be allowed\".\n    // If we have [t1, t2, ..., t_max], the next request is allowed when t_max is no longer in the window?\n    // No, when the number of elements in the window is < max.\n    // If we have max elements, the next one is allowed when the oldest one expires.\n    // The oldest one is recent[0]. It expires at recent[0] + windowMs.\n    \n    const oldest = recent[0];\n    const retryAfter = Math.max(0, (oldest + this.windowMs) - t);\n    \n    return { allowed: false, remaining: 0, retryAfter };\n  }\n}\n"
+   },
+   {
+    "path": "test/repro.test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { RateLimiter } from '../src/limiter.js';\n\ntest('reproducibility of the reported issues', async (t) => {\n  const max = 2;\n  const windowMs = 1000;\n  let currentTime = 0;\n  const now = () => currentTime;\n\n  const l = new RateLimiter({ max, windowMs, now });\n\n  // 1. Fill up the limit\n  assert.strictEqual(l.check('a').allowed, true, '1st request allowed');\n  assert.strictEqual(l.check('a').allowed, true, '2nd request allowed');\n  assert.strictEqual(l.check('a').allowed, false, '3rd request blocked');\n\n  // 2. Issue: \"Only requests that were allowed should count towards the limit\"\n  // If we keep retrying while blocked, we should NOT be adding to the log.\n  \n  currentTime = 500;\n  const resultAt500 = l.check('a');\n  assert.strictEqual(resultAt500.allowed, false, 'Still blocked at 500ms');\n\n  // Move time forward to 1500ms. \n  // If the blocked requests at 0 and 500 were added, they might still affect us.\n  // If they were NOT added, at 1500ms we should be allowed.\n  currentTime = 1500;\n  const resultAt1500 = l.check('a');\n  assert.strictEqual(resultAt1500.allowed, true, 'Should be allowed at 1500ms if blocked requests weren\\'t counted');\n\n  // 3. Issue: \"The wait time we send back is wrong too: it should be how many ms until the next request would be allowed.\"\n  // Let's reset.\n  currentTime = 0;\n  const l2 = new RateLimiter({ max, windowMs, now });\n  l2.check('a'); // t=0, [0], allowed\n  l2.check('a'); // t=0, [0, 0], allowed\n  const blocked = l2.check('a'); // t=0, [0, 0, 0], blocked\n  \n  assert.strictEqual(blocked.allowed, false);\n  // If we are blocked at t=0, and the window is 1000, we should be unblocked at t=1000.\n  // So retryAfter should be 1000.\n  assert.strictEqual(blocked.retryAfter, 1000);\n\n  // What if we are blocked at t=500?\n  currentTime = 500;\n  const blockedAt500 = l2.check('a');\n  assert.strictEqual(blockedAt500.allowed, false);\n  // If we are blocked at t=500, we should be unblocked at t=1000.\n  // So retryAfter should be 500.\n  assert.strictEqual(blockedAt500.retryAfter, 500, 'retryAfter should be 500ms');\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "shared-basket",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:12:24.212Z",
+  "solved": false,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 4,
+   "failed": 1
+  },
+  "steps": 8,
+  "tokens": 701,
+  "prompt": 17614,
+  "rejections": 0,
+  "seconds": 12,
+  "changes": [
+   {
+    "path": "shop/basket.py",
+    "before": "class Basket:\n    def __init__(self, owner, items=[]):\n        self.owner = owner\n        self._items = items\n\n    def add(self, name, qty=1):\n        for item in self._items:\n            if item['name'] == name:\n                item['qty'] += qty\n                return\n        self._items.append({'name': name, 'qty': qty})\n\n    def items(self):\n        return self._items\n\n    def count(self):\n        return sum(i['qty'] for i in self._items)\n",
+    "after": "class Basket:\n    def __init__(self, owner, items=None):\n        self.owner = owner\n        self._items = items if items is not None else []\n\n    def add(self, name, qty=1):\n        for item in self._items:\n            if item['name'] == name:\n                item['qty'] += qty\n                return\n        self._items.append({'name': name, 'qty': qty})\n\n    def items(self):\n        return self._items.copy()\n\n    def count(self):\n        return sum(i['qty'] for i in self._items)\n"
+   },
+   {
+    "path": "tests/test_bugs.py",
+    "before": null,
+    "after": "import unittest\nfrom shop.basket import Basket\nfrom shop.store import Store\n\nclass BasketBugTest(unittest.TestCase):\n    def test_new_customer_gets_empty_basket(self):\n        store = Store()\n        b1 = store.basket('alice')\n        b1.add('apple', 1)\n        \n        b2 = store.basket('bob')\n        self.assertEqual(b2.count(), 0, \"New customer should have an empty basket\")\n\n    def test_items_returns_copy(self):\n        b = Basket('ada')\n        b.add('pen', 1)\n        items = b.items()\n        items.append({'name': 'hacker', 'qty': 100})\n        \n        self.assertNotEqual(len(b.items()), len(items), \"Modifying items() list should not affect the basket\")\n        self.assertEqual(b.count(), 1)\n\nif __name__ == '__main__':\n    unittest.main()\n"
+   }
+  ]
+ },
+ {
+  "task": "template-defaults",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:12:36.249Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 7,
+   "failed": 0
+  },
+  "steps": 12,
+  "tokens": 1979,
+  "prompt": 25254,
+  "rejections": 0,
+  "seconds": 35,
+  "changes": [
+   {
+    "path": "mailer/template.py",
+    "before": "import html\nimport re\n\nTAG = re.compile(r'\\{\\{\\s*(\\w+)\\s*\\}\\}')\n\n\nclass MissingVariable(KeyError):\n    pass\n\n\ndef render(template, values):\n    def fill(match):\n        name = match.group(1)\n        if name not in values:\n            raise MissingVariable(name)\n        return html.escape(str(values[name]))\n\n    return TAG.sub(fill, template)\n",
+    "after": "import html\nimport re\n\nTAG = re.compile(r'\\{\\{\\s*(\\w+)(?:\\s*\\|\\s*default:\\s*[\"\\']([^\"\\']+)[\"\\'])?\\s*\\}\\}')\n\n\nclass MissingVariable(KeyError):\n    pass\n\n\ndef render(template, values):\n    def fill(match):\n        name = match.group(1)\n        fallback = match.group(2)\n        \n        if name in values and values[name] != \"\":\n            return html.escape(str(values[name]))\n        \n        if fallback is not None:\n            return html.escape(fallback)\n            \n        raise MissingVariable(name)\n\n    return TAG.sub(fill, template)\n"
+   },
+   {
+    "path": "reproduce_issue.py",
+    "before": null,
+    "after": "import re\nimport html\n\n# Original code\nTAG_ORIGINAL = re.compile(r'\\{\\{\\s*(\\w+)\\s*\\}\\}')\n\ndef render_original(template, values):\n    def fill(match):\n        name = match.group(1)\n        if name not in values:\n            raise KeyError(name)\n        return html.escape(str(values[name]))\n    return TAG_ORIGINAL.sub(fill, template)\n\n# New code\nTAG_NEW = re.compile(r'\\{\\{\\s*(\\w+)(?:\\s*\\|\\s*default:\\s*[\"\\']([^\"\\']+)[\"\\'])?\\s*\\}\\}')\n\ndef render_new(template, values):\n    def fill(match):\n        name = match.group(1)\n        fallback = match.group(2)\n        if name in values and values[name] != \"\":\n            return html.escape(str(values[name]))\n        if fallback is not None:\n            return html.escape(fallback)\n        raise KeyError(name)\n    return TAG_NEW.sub(fill, template)\n\ntemplate = 'Hi {{ name | default: \"friend\" }}!'\n\nprint(\"Testing original code...\")\ntry:\n    print(render_original(template, {}))\nexcept Exception as e:\n    print(f\"Original code failed as expected with: {type(e).__name__}\")\n\nprint(\"\\nTesting new code...\")\ntry:\n    print(f\"New code result: {render_new(template, {})}\")\nexcept Exception as e:\n    print(f\"New code failed with: {type(e).__name__}\")\n"
+   },
+   {
+    "path": "tests/test_fallbacks.py",
+    "before": null,
+    "after": "import unittest\nfrom mailer.template import render, MissingVariable\n\n\nclass TestTemplateFallbacks(unittest.TestCase):\n    def test_fallback_works(self):\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {}), 'Hi friend!')\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {'name': ''}), 'Hi friend!')\n\n    def test_fallback_escaped(self):\n        self.assertEqual(render('Hi {{ name | default: \"<b>friend</b>\" }}!', {}), 'Hi &lt;b&gt;friend&lt;/b&gt;!')\n\n    def test_missing_without_fallback_raises(self):\n        with self.assertRaises(MissingVariable):\n            render('{{ name }}', {})\n\n    def test_variable_with_value(self):\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {'name': 'Alice'}), 'Hi Alice!')\n\n    def test_fallback_with_single_quotes(self):\n        self.assertEqual(render(\"Hi {{ name | default: 'friend' }}!\", {}), 'Hi friend!')\n\nif __name__ == '__main__':\n    unittest.main()\n"
+   }
+  ]
+ },
+ {
+  "task": "url-router",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "agent",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:13:11.555Z",
+  "solved": true,
+  "verdict": "proven",
+  "reason": "The tests fail on the original code and pass with this change.",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 8,
+  "tokens": 1038,
+  "prompt": 21815,
+  "rejections": 0,
+  "seconds": 20,
+  "changes": [
+   {
+    "path": "src/match.js",
+    "before": "export const split = path => path.split('?')[0].split('/').filter(Boolean);\n\nexport function match(pattern, path) {\n  const a = split(pattern), b = split(path);\n  if (a.length !== b.length) return null;\n  const params = {};\n  for (let i = 0; i < a.length; i++) {\n    if (a[i].startsWith(':')) params[a[i].slice(1)] = b[i];\n    else if (a[i] !== b[i]) return null;\n  }\n  return params;\n}\n",
+    "after": "export const split = path => path.split('?')[0].split('/').filter(Boolean);\n\nexport function match(pattern, path) {\n  const a = split(pattern), b = split(path);\n  if (a.length !== b.length) return null;\n  const params = {};\n  for (let i = 0; i < a.length; i++) {\n    if (a[i].startsWith(':')) params[a[i].slice(1)] = decodeURIComponent(b[i]);\n    else if (a[i] !== b[i]) return null;\n  }\n  return params;\n}\n\n"
+   },
+   {
+    "path": "src/router.js",
+    "before": "import { match } from './match.js';\n\nexport class Router {\n  routes = [];\n\n  add(pattern, handler) {\n    this.routes.push({ pattern, handler });\n    return this;\n  }\n\n  resolve(path) {\n    for (const r of this.routes) {\n      const params = match(r.pattern, path);\n      if (params) return { handler: r.handler, params };\n    }\n    return null;\n  }\n}\n",
+    "after": "import { match } from './match.js';\n\nexport class Router {\n  routes = [];\n\n  add(pattern, handler) {\n    this.routes.push({ pattern, handler });\n    return this;\n  }\n\n  resolve(path) {\n    let bestMatch = null;\n\n    for (const r of this.routes) {\n      const params = match(r.pattern, path);\n      if (params) {\n        const isStatic = !r.pattern.includes(':');\n        if (isStatic) {\n          return { handler: r.handler, params };\n        }\n        if (!bestMatch) {\n          bestMatch = { handler: r.handler, params };\n        }\n      }\n    }\n    return bestMatch;\n  }\n}\n\n"
+   },
+   {
+    "path": "test/bug_repro.test.js",
+    "before": null,
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Router } from '../src/router.js';\n\ntest('params', () => {\n  const r = new Router().add('/users/:id', 'show');\n  assert.deepEqual(r.resolve('/users/7?x=1'), { handler: 'show', params: { id: '7' } });\n  assert.equal(r.resolve('/nope'), null);\n});\n\ntest('fixed paths win over parameters', () => {\n  const r = new Router()\n    .add('/users/:id', 'show')\n    .add('/users/new', 'signup');\n  \n  assert.deepEqual(r.resolve('/users/new'), { handler: 'signup', params: {} });\n});\n\ntest('params are decoded', () => {\n  const r = new Router().add('/search/:query', 'search');\n  assert.deepEqual(r.resolve('/search/hello%20world'), { handler: 'search', params: { query: 'hello world' } });\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "build-order",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:00.624Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 729,
+  "seconds": 16,
+  "changes": [
+   {
+    "path": "installer/__init__.py",
+    "before": "",
+    "after": "\n"
+   },
+   {
+    "path": "installer/order.py",
+    "before": "class CircularDependency(Exception):\n    pass\n\n\ndef install_order(target, needs):\n    \"\"\"Packages to install for target, dependencies first.\"\"\"\n    order = []\n    visited = set()\n\n    def visit(name):\n        if name in visited:\n            raise CircularDependency(name)\n        visited.add(name)\n        for dep in needs.get(name, []):\n            visit(dep)\n        order.append(name)\n\n    visit(target)\n    return order\n",
+    "after": "class CircularDependency(Exception):\n    pass\n\n\ndef install_order(target, needs):\n    \"\"\"Packages to install for target, dependencies first.\"\"\"\n    order = []\n    visited = set()  # Nodes fully processed\n    stack = set()    # Nodes currently in the recursion stack\n\n    def visit(name):\n        if name in stack:\n            raise CircularDependency(name)\n        if name in visited:\n            return\n\n        stack.add(name)\n        for dep in needs.get(name, []):\n            visit(dep)\n        stack.remove(name)\n        \n        visited.add(name)\n        order.append(name)\n\n    visit(target)\n    return order\n"
+   },
+   {
+    "path": "tests/__init__.py",
+    "before": "",
+    "after": "\n"
+   },
+   {
+    "path": "tests/test_order.py",
+    "before": "import unittest\nfrom installer.order import install_order, CircularDependency\nfrom installer.plan import plan\n\n\nclass OrderTest(unittest.TestCase):\n    def test_chain(self):\n        self.assertEqual(install_order('a', {'a': ['b'], 'b': ['c']}), ['c', 'b', 'a'])\n\n    def test_circle(self):\n        with self.assertRaises(CircularDependency):\n            install_order('a', {'a': ['b'], 'b': ['a']})\n\n    def test_plan(self):\n        self.assertEqual(plan('a', {'a': ['b']}, installed=['b']), ['a'])\n",
+    "after": "import unittest\nfrom installer.order import install_order, CircularDependency\nfrom installer.plan import plan\n\n\nclass OrderTest(unittest.TestCase):\n    def test_chain(self):\n        self.assertEqual(install_order('a', {'a': ['b'], 'b': ['c']}), ['c', 'b', 'a'])\n\n    def test_circle(self):\n        with self.assertRaises(CircularDependency):\n            install_order('a', {'a': ['b'], 'b': ['a']})\n\n    def test_diamond(self):\n        # app -> web, db; web -> core; db -> core\n        # This is NOT a circle. core should be listed once.\n        needs = {\n            'app': ['web', 'db'],\n            'web': ['core'],\n            'db': ['core'],\n            'core': []\n        }\n        # Expected order: core, then web/db (order of web/db depends on dict order, but core must be first)\n        # Since 'web' is visited first in the loop: core -> web -> db -> app\n        # The resulting order should be ['core', 'web', 'db', 'app'] or ['core', 'db', 'web', 'app']\n        result = install_order('app', needs)\n        self.assertEqual(result.count('core'), 1)\n        self.assertEqual(result.index('core'), 0)\n        self.assertEqual(result[-1], 'app')\n\n    def test_plan(self):\n        self.assertEqual(plan('a', {'a': ['b']}, installed=['b']), ['a'])\n"
+   }
+  ]
+ },
+ {
+  "task": "calendar-merge",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:17.220Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 1173,
+  "seconds": 13,
+  "changes": [
+   {
+    "path": "calendar_app/__init__.py",
+    "before": "",
+    "after": "\n"
+   },
+   {
+    "path": "calendar_app/busy.py",
+    "before": "\"\"\"Busy blocks. Times are minutes since midnight, as (start, end).\"\"\"\n\n\ndef merge(meetings):\n    blocks = []\n    for start, end in sorted(meetings):\n        if blocks and start < blocks[-1][1]:\n            blocks[-1] = (blocks[-1][0], end)\n        else:\n            blocks.append((start, end))\n    return blocks\n",
+    "after": "\"\"\"Busy blocks. Times are minutes since midnight, as (start, end).\"\"\"\n\n\ndef merge(meetings):\n    if not meetings:\n        return []\n    \n    # Sort meetings by start time\n    sorted_meetings = sorted(meetings)\n    blocks = []\n    \n    for start, end in sorted_meetings:\n        # If the current meeting starts at or before the end of the last block, merge them\n        if blocks and start <= blocks[-1][1]:\n            # Update the end time of the last block to the maximum end time seen so far\n            new_end = max(blocks[-1][1], end)\n            blocks[-1] = (blocks[-1][0], new_end)\n        else:\n            blocks.append((start, end))\n    return blocks\n"
+   },
+   {
+    "path": "calendar_app/free.py",
+    "before": "from .busy import merge\n\n\ndef free_slots(meetings, day_start, day_end, shortest=1):\n    \"\"\"Gaps of at least `shortest` minutes between day_start and day_end.\"\"\"\n    slots = []\n    cursor = day_start\n    for start, end in merge(meetings):\n        if start - cursor >= shortest:\n            slots.append((cursor, start))\n        cursor = end\n    if day_end - cursor >= shortest:\n        slots.append((cursor, day_end))\n    return slots\n",
+    "after": "from .busy import merge\n\n\ndef free_slots(meetings, day_start, day_end, shortest=1):\n    \"\"\"Gaps of at least `shortest` minutes between day_start and day_end.\"\"\"\n    slots = []\n    cursor = day_start\n    for start, end in merge(meetings):\n        # Ensure we only consider meetings that fall within the day_start/day_end range\n        # and adjust the meeting boundaries to the day boundaries\n        actual_start = max(start, day_start)\n        actual_end = min(end, day_end)\n        \n        if actual_start > cursor:\n            if actual_start - cursor >= shortest:\n                slots.append((cursor, actual_start))\n        \n        if actual_end > cursor:\n            cursor = actual_end\n            \n    if day_end - cursor >= shortest:\n        slots.append((cursor, day_end))\n    return slots\n"
+   },
+   {
+    "path": "tests/__init__.py",
+    "before": "",
+    "after": "\n"
+   },
+   {
+    "path": "tests/test_calendar.py",
+    "before": "import unittest\nfrom calendar_app.busy import merge\nfrom calendar_app.free import free_slots\n\n\nclass CalendarTest(unittest.TestCase):\n    def test_overlap(self):\n        self.assertEqual(merge([(60, 120), (90, 150)]), [(60, 150)])\n\n    def test_free(self):\n        self.assertEqual(free_slots([(60, 120)], 0, 180), [(0, 60), (120, 180)])\n\n\nif __name__ == '__main__':\n    unittest.main()\n",
+    "after": "import unittest\nfrom calendar_app.busy import merge\nfrom calendar_app.free import free_slots\n\n\nclass CalendarTest(unittest.TestCase):\n    def test_overlap(self):\n        self.assertEqual(merge([(60, 120), (90, 150)]), [(60, 150)])\n\n    def test_back_to_back(self):\n        # Test that back-to-back meetings are merged\n        self.assertEqual(merge([(60, 120), (120, 150)]), [(60, 150)])\n\n    def test_nested(self):\n        # Test that a meeting inside another is handled\n        self.assertEqual(merge([(60, 200), (90, 120)]), [(60, 200)])\n\n    def test_free(self):\n        self.assertEqual(free_slots([(60, 120)], 0, 180), [(0, 60), (120, 180)])\n\n    def test_workshop_scenario(self):\n        # Workshop 9:00 to 12:00 (540 to 720)\n        # Call 10:00 to 10:30 (600 to 630)\n        # Should result in one block: (540, 720)\n        meetings = [(540, 720), (600, 630)]\n        merged = merge(meetings)\n        self.assertEqual(merged, [(540, 720)])\n        \n        # Free slots in a day from 8:00 (480) to 13:00 (780)\n        # Expected: (480, 540) and (720, 780)\n        free = free_slots(meetings, 480, 780)\n        self.assertEqual(free, [(480, 540), (720, 780)])\n\n\nif __name__ == '__main__':\n    unittest.main()\n"
+   }
+  ]
+ },
+ {
+  "task": "cart-totals",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:30.327Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 772,
+  "seconds": 8,
+  "changes": [
+   {
+    "path": "src/cart.js",
+    "before": "import { percent } from './money.js';\nimport { discountFor } from './coupons.js';\n\nexport function summarize(items, { taxRate = 0, coupon = null } = {}) {\n  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);\n  const discount = discountFor(coupon, subtotal);\n  const tax = percent(subtotal, taxRate);\n  return { subtotal, discount, tax, total: subtotal - discount + tax };\n}\n",
+    "after": "import { percent } from './money.js';\nimport { discountFor } from './coupons.js';\n\nexport function summarize(items, { taxRate = 0, coupon = null } = {}) {\n  const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);\n  let discount = discountFor(coupon, subtotal);\n  \n  // Ensure discount doesn't exceed subtotal\n  if (discount > subtotal) {\n    discount = subtotal;\n  }\n\n  const taxableAmount = subtotal - discount;\n  const tax = percent(taxableAmount, taxRate);\n  \n  return { subtotal, discount, tax, total: taxableAmount + tax };\n}\n"
+   },
+   {
+    "path": "test/cart.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { summarize } from '../src/cart.js';\n\ntest('adds items and tax', () => {\n  const s = summarize([{ price: 1000, qty: 2 }, { price: 500, qty: 1 }], { taxRate: 10 });\n  assert.equal(s.subtotal, 2500);\n  assert.equal(s.tax, 250);\n  assert.equal(s.total, 2750);\n});\n\ntest('fixed coupon without tax', () => {\n  assert.equal(summarize([{ price: 1000, qty: 1 }], { coupon: { type: 'fixed', value: 300 } }).total, 700);\n});\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { summarize } from '../src/cart.js';\n\ntest('adds items and tax', () => {\n  const s = summarize([{ price: 1000, qty: 2 }, { price: 500, qty: 1 }], { taxRate: 10 });\n  assert.equal(s.subtotal, 2500);\n  assert.equal(s.tax, 250);\n  assert.equal(s.total, 2750);\n});\n\ntest('fixed coupon without tax', () => {\n  assert.equal(summarize([{ price: 1000, qty: 1 }], { coupon: { type: 'fixed', value: 300 } }).total, 700);\n});\n\ntest('percent coupon calculates tax on discounted price', () => {\n  // Subtotal: 1000. Coupon: 20% (200). Taxable: 800. Tax (10%): 80. Total: 880.\n  // Old logic would have done: Tax on 1000 (100) -> Total 900.\n  const s = summarize([{ price: 1000, qty: 1 }], { taxRate: 10, coupon: { type: 'percent', value: 20 } });\n  assert.equal(s.subtotal, 1000);\n  assert.equal(s.discount, 200);\n  assert.equal(s.tax, 80);\n  assert.equal(s.total, 880);\n});\n\ntest('coupon larger than subtotal does not result in negative total', () => {\n  const s = summarize([{ price: 1000, qty: 1 }], { coupon: { type: 'fixed', value: 2000 } });\n  assert.equal(s.discount, 1000);\n  assert.equal(s.total, 0);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "csv-reader",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:39.008Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 969,
+  "seconds": 11,
+  "changes": [
+   {
+    "path": "src/csv.js",
+    "before": "/** Turns CSV text into rows of strings. */\nexport function parseRows(text) {\n  return text\n    .split('\\n')\n    .filter(line => line.length > 0)\n    .map(line => line.split(',').map(cell => cell.replace(/^\"|\"$/g, '')));\n}\n",
+    "after": "/** Turns CSV text into rows of strings. */\nexport function parseRows(text) {\n  const rows = [];\n  let currentRow = [];\n  let currentCell = '';\n  let inQuotes = false;\n\n  for (let i = 0; i < text.length; i++) {\n    const char = text[i];\n    const nextChar = text[i + 1];\n\n    if (inQuotes) {\n      if (char === '\"' && nextChar === '\"') {\n        // Handle escaped quote \"\"\n        currentCell += '\"';\n        i++; // Skip the second quote\n      } else if (char === '\"') {\n        // End of quoted field\n        inQuotes = false;\n      } else {\n        // Regular character inside quotes\n        currentCell += char;\n      }\n    } else {\n      if (char === '\"') {\n        // Start of quoted field\n        inQuotes = true;\n      } else if (char === ',') {\n        // Field separator\n        currentRow.push(currentCell);\n        currentCell = '';\n      } else if (char === '\\r' && nextChar === '\\n') {\n        // CRLF line ending\n        currentRow.push(currentCell);\n        rows.push(currentRow);\n        currentRow = [];\n        currentCell = '';\n        i++; // Skip the \\n\n      } else if (char === '\\n') {\n        // LF line ending\n        currentRow.push(currentCell);\n        rows.push(currentRow);\n        currentRow = [];\n        currentCell = '';\n      } else {\n        // Regular character\n        currentCell += char;\n      }\n    }\n  }\n\n  // Handle last cell/row if file doesn't end in newline\n  if (currentCell !== '' || currentRow.length > 0) {\n    currentRow.push(currentCell);\n    rows.push(currentRow);\n  }\n\n  // Filter out empty rows caused by trailing newlines\n  return rows.filter(row => row.length > 1 || (row.length === 1 && row[0] !== ''));\n}\n"
+   },
+   {
+    "path": "test/csv.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { toRecords } from '../src/import.js';\n\ntest('simple file', () => {\n  assert.deepEqual(toRecords('name,age\\nAda,36\\nBob,\\n'), [{ name: 'Ada', age: '36' }, { name: 'Bob', age: '' }]);\n});\n\ntest('empty file', () => assert.deepEqual(toRecords(''), []));\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { toRecords } from '../src/import.js';\n\ntest('simple file', () => {\n  assert.deepEqual(toRecords('name,age\\nAda,36\\nBob,\\n'), [{ name: 'Ada', age: '36' }, { name: 'Bob', age: '' }]);\n});\n\ntest('empty file', () => assert.deepEqual(toRecords(''), []));\n\ntest('quoted cells with commas and line breaks', () => {\n  const csv = 'name,note\\n\"Doe, John\",\"Hello\\nWorld\"\\n\"Jane\",\"Simple\"';\n  const expected = [\n    { name: 'Doe, John', note: 'Hello\\nWorld' },\n    { name: 'Jane', note: 'Simple' }\n  ];\n  assert.deepEqual(toRecords(csv), expected);\n});\n\ntest('escaped quotes', () => {\n  const csv = 'name,quote\\n\"Bob\",\"He said \"\"Hello\"\"\"';\n  const expected = [{ name: 'Bob', quote: 'He said \"Hello\"' }];\n  assert.deepEqual(toRecords(csv), expected);\n});\n\ntest('Windows CRLF endings', () => {\n  const csv = 'id,val\\r\\n1,A\\r\\n2,B\\r\\n';\n  const expected = [{ id: '1', val: 'A' }, { id: '2', val: 'B' }];\n  assert.deepEqual(toRecords(csv), expected);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "durations",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:50.310Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 646,
+  "seconds": 7,
+  "changes": [
+   {
+    "path": "tests/test_duration.py",
+    "before": "import unittest\nfrom timer.duration import parse_duration\nfrom timer.reminder import due_at\n\n\nclass DurationTest(unittest.TestCase):\n    def test_single(self):\n        self.assertEqual(parse_duration('90m'), 5400)\n        self.assertEqual(due_at(100, '45s'), 145)\n",
+    "after": "import unittest\nfrom timer.duration import parse_duration\nfrom timer.reminder import due_at\n\n\nclass DurationTest(unittest.TestCase):\n    def test_single(self):\n        self.assertEqual(parse_duration('90m'), 5400)\n        self.assertEqual(due_at(100, '45s'), 145)\n\n    def test_combined(self):\n        self.assertEqual(parse_duration('1h30m'), 5400)\n        self.assertEqual(parse_duration('2d 4h'), 176800)\n        self.assertEqual(parse_duration('1s'), 1)\n\n    def test_invalid(self):\n        with self.assertRaises(ValueError):\n            parse_duration('1h30')\n        with self.assertRaises(ValueError):\n            parse_duration('5x')\n        with self.assertRaises(ValueError):\n            parse_duration('')\n        with self.assertRaises(ValueError):\n            parse_duration('   ')\n"
+   },
+   {
+    "path": "timer/duration.py",
+    "before": "UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}\n\n\ndef parse_duration(text):\n    \"\"\"Seconds in a duration such as '45s' or '2h'.\"\"\"\n    return int(text[:-1]) * UNITS[text[-1]]\n",
+    "after": "import re\n\nUNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}\n\n\ndef parse_duration(text):\n    \"\"\"\n    Seconds in a duration such as '45s', '1h30m', or '2d 4h'.\n    Raises ValueError if the format is invalid or contains unknown units.\n    \"\"\"\n    if not text or not text.strip():\n        raise ValueError(\"Empty duration string\")\n\n    # Remove whitespace for easier parsing\n    text = text.replace(\" \", \"\")\n    \n    # Pattern: one or more digits followed by one of the keys in UNITS\n    pattern = r'(\\d+)([smhd])'\n    matches = re.findall(pattern, text)\n    \n    # Check if the reconstructed string from matches matches the input string\n    # This ensures we don't ignore invalid parts like \"5x\" or \"1h30\" (missing unit)\n    reconstructed = \"\".join(f\"{m[0]}{m[1]}\" for m in matches)\n    if reconstructed != text:\n        raise ValueError(f\"Invalid duration format: {text}\")\n\n    total_seconds = 0\n    for amount, unit in matches:\n        total_seconds += int(amount) * UNITS[unit]\n        \n    return total_seconds\n"
+   }
+  ]
+ },
+ {
+  "task": "event-bus",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:21:57.537Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 6,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 1009,
+  "seconds": 12,
+  "changes": [
+   {
+    "path": "src/bus.js",
+    "before": "export class Bus {\n  #listeners = new Map();\n\n  on(event, fn) {\n    if (!this.#listeners.has(event)) this.#listeners.set(event, []);\n    this.#listeners.get(event).push(fn);\n    return () => this.off(event, fn);\n  }\n\n  once(event, fn) {\n    const wrapper = (...args) => {\n      this.off(event, wrapper);\n      fn(...args);\n    };\n    return this.on(event, wrapper);\n  }\n\n  off(event, fn) {\n    const list = this.#listeners.get(event);\n    if (!list) return;\n    const i = list.indexOf(fn);\n    list.splice(i, 1);\n  }\n\n  emit(event, ...args) {\n    const list = this.#listeners.get(event) || [];\n    list.forEach(fn => fn(...args));\n    return list.length > 0;\n  }\n}\n",
+    "after": "export class Bus {\n  #listeners = new Map();\n  #wrappers = new WeakMap();\n\n  on(event, fn) {\n    if (!this.#listeners.has(event)) this.#listeners.set(event, []);\n    this.#listeners.get(event).push(fn);\n    return () => this.off(event, fn);\n  }\n\n  once(event, fn) {\n    const wrapper = (...args) => {\n      this.off(event, fn);\n      fn(...args);\n    };\n    // Store the relationship so off(event, fn) can find the wrapper\n    this.#wrappers.set(fn, wrapper);\n    return this.on(event, wrapper);\n  }\n\n  off(event, fn) {\n    const list = this.#listeners.get(event);\n    if (!list) return;\n\n    // Check if we are trying to remove a function that was wrapped by once()\n    const wrapper = this.#wrappers.get(fn);\n    const target = wrapper || fn;\n\n    const i = list.indexOf(target);\n    if (i !== -1) {\n      list.splice(i, 1);\n      // Clean up the wrapper map if it was a once listener\n      if (wrapper) this.#wrappers.delete(fn);\n    }\n  }\n\n  emit(event, ...args) {\n    const list = this.#listeners.get(event);\n    if (!list) return false;\n\n    // Create a copy of the list to prevent issues when listeners \n    // remove themselves (like once() listeners) during iteration.\n    const listenersToInvoke = [...list];\n    listenersToInvoke.forEach(fn => fn(...args));\n    \n    return list.length > 0;\n  }\n}\n"
+   },
+   {
+    "path": "test/bus.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Bus } from '../src/bus.js';\n\ntest('on and off', () => {\n  const bus = new Bus(); let n = 0;\n  const stop = bus.on('x', v => { n += v; });\n  bus.emit('x', 2); stop(); bus.emit('x', 2);\n  assert.equal(n, 2);\n});\n\ntest('once fires a single time', () => {\n  const bus = new Bus(); let n = 0;\n  bus.once('x', () => n++);\n  bus.emit('x'); bus.emit('x');\n  assert.equal(n, 1);\n});\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Bus } from '../src/bus.js';\n\ntest('on and off', () => {\n  const bus = new Bus(); let n = 0;\n  const stop = bus.on('x', v => { n += v; });\n  bus.emit('x', 2); stop(); bus.emit('x', 2);\n  assert.equal(n, 2);\n});\n\ntest('once fires a single time', () => {\n  const bus = new Bus(); let n = 0;\n  bus.once('x', () => n++);\n  bus.emit('x'); bus.emit('x');\n  assert.equal(n, 1);\n});\n\ntest('once does not skip subsequent listeners', () => {\n  const bus = new Bus();\n  let n = 0;\n  bus.once('x', () => {}); // This one will remove itself\n  bus.on('x', () => { n++; }); // This one should still run\n  bus.emit('x');\n  assert.equal(n, 1);\n});\n\ntest('off works for once listeners', () => {\n  const bus = new Bus();\n  let n = 0;\n  const fn = () => { n++; };\n  bus.once('x', fn);\n  bus.off('x', fn);\n  bus.emit('x');\n  assert.equal(n, 0);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "lru-cache",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:22:10.258Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 4,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 1034,
+  "seconds": 12,
+  "changes": [
+   {
+    "path": "src/cache.js",
+    "before": "export class Cache {\n  constructor(limit) {\n    if (!(limit > 0)) throw new RangeError('limit must be positive');\n    this.limit = limit;\n    this.map = new Map();\n    this.hits = 0;\n    this.misses = 0;\n  }\n\n  get(key) {\n    if (!this.map.has(key)) { this.misses++; return undefined; }\n    this.hits++;\n    return this.map.get(key);\n  }\n\n  set(key, value) {\n    if (this.map.size >= this.limit) {\n      const oldest = this.map.keys().next().value;\n      this.map.delete(oldest);\n    }\n    this.map.set(key, value);\n    return this;\n  }\n\n  has(key) { return this.map.has(key); }\n  get size() { return this.map.size; }\n}\n",
+    "after": "export class Cache {\n  constructor(limit) {\n    if (!(limit > 0)) throw new RangeError('limit must be positive');\n    this.limit = limit;\n    this.map = new Map();\n    this.hits = 0;\n    this.misses = 0;\n  }\n\n  get(key) {\n    if (!this.map.has(key)) {\n      this.misses++;\n      return undefined;\n    }\n    \n    // Move to the end of the Map to mark as most recently used\n    const value = this.map.get(key);\n    this.map.delete(key);\n    this.map.set(key, value);\n    \n    this.hits++;\n    return value;\n  }\n\n  set(key, value) {\n    if (this.map.has(key)) {\n      // If key exists, delete it first so the new set() puts it at the end\n      this.map.delete(key);\n    } else if (this.map.size >= this.limit) {\n      // Only evict if we are adding a NEW key and are at the limit\n      const oldest = this.map.keys().next().value;\n      this.map.delete(oldest);\n    }\n    \n    this.map.set(key, value);\n    return this;\n  }\n\n  has(key) {\n    return this.map.has(key);\n  }\n\n  get size() {\n    return this.map.size;\n  }\n}\n"
+   },
+   {
+    "path": "test/cache.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Cache } from '../src/cache.js';\n\ntest('stores and limits', () => {\n  const c = new Cache(2);\n  c.set('a', 1).set('b', 2).set('c', 3);\n  assert.equal(c.size, 2);\n  assert.equal(c.get('a'), undefined);\n  assert.equal(c.get('c'), 3);\n});\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Cache } from '../src/cache.js';\n\ntest('stores and limits', () => {\n  const c = new Cache(2);\n  c.set('a', 1).set('b', 2).set('c', 3);\n  assert.equal(c.size, 2);\n  assert.equal(c.get('a'), undefined);\n  assert.equal(c.get('c'), 3);\n});\n\ntest('implements LRU policy', () => {\n  const c = new Cache(2);\n  c.set('a', 1);\n  c.set('b', 2);\n  \n  // Access 'a' to make it most recent\n  c.get('a');\n  \n  // Adding 'c' should now evict 'b' instead of 'a'\n  c.set('c', 3);\n  \n  assert.equal(c.has('a'), true, 'a should still be in cache');\n  assert.equal(c.has('b'), false, 'b should have been evicted');\n  assert.equal(c.has('c'), true, 'c should be in cache');\n});\n\ntest('updating existing key does not evict', () => {\n  const c = new Cache(2);\n  c.set('a', 1);\n  c.set('b', 2);\n  \n  // Update 'a' - should not trigger eviction of 'b'\n  c.set('a', 10);\n  \n  assert.equal(c.size, 2);\n  assert.equal(c.get('a'), 10);\n  assert.equal(c.get('b'), 2);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "pagination",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:22:22.891Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 5,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 830,
+  "seconds": 9,
+  "changes": [
+   {
+    "path": "results/pager.py",
+    "before": "class Page:\n    def __init__(self, items, number, pages, total):\n        self.items = items\n        self.number = number\n        self.pages = pages\n        self.total = total\n\n    @property\n    def has_next(self):\n        return self.number < self.pages\n\n    @property\n    def has_previous(self):\n        return self.number > 1\n\n\ndef paginate(rows, number=1, size=10):\n    if size < 1:\n        raise ValueError('size must be at least 1')\n    total = len(rows)\n    pages = total // size\n    start = (number - 1) * size\n    return Page(rows[start:start + size], number, pages, total)\n",
+    "after": "import math\n\nclass Page:\n    def __init__(self, items, number, pages, total):\n        self.items = items\n        self.number = number\n        self.pages = pages\n        self.total = total\n\n    @property\n    def has_next(self):\n        return self.number < self.pages\n\n    @property\n    def has_previous(self):\n        return self.number > 1\n\n\ndef paginate(rows, number=1, size=10):\n    if size < 1:\n        raise ValueError('size must be at least 1')\n    \n    total = len(rows)\n    # Use ceiling division to ensure the last partial page is included\n    pages = math.ceil(total / size) if total > 0 else 1\n    \n    # Clamp the page number: \n    # If number <= 0, use 1. If number > pages, use pages.\n    actual_number = max(1, min(number, pages))\n    \n    start = (actual_number - 1) * size\n    end = start + size\n    \n    return Page(rows[start:end], actual_number, pages, total)\n"
+   },
+   {
+    "path": "tests/test_pager.py",
+    "before": "import unittest\nfrom results.pager import paginate\n\n\nclass PagerTest(unittest.TestCase):\n    def test_even(self):\n        p = paginate(list(range(20)), 2)\n        self.assertEqual(p.items, list(range(10, 20)))\n        self.assertEqual(p.pages, 2)\n        self.assertFalse(p.has_next)\n\n    def test_bad_size(self):\n        with self.assertRaises(ValueError):\n            paginate([], size=0)\n",
+    "after": "import unittest\nfrom results.pager import paginate\n\n\nclass PagerTest(unittest.TestCase):\n    def test_even(self):\n        p = paginate(list(range(20)), 2)\n        self.assertEqual(p.items, list(range(10, 20)))\n        self.assertEqual(p.pages, 2)\n        self.assertFalse(p.has_next)\n\n    def test_uneven(self):\n        # 25 items, 10 per page should be 3 pages\n        p = paginate(list(range(25)), 2)\n        self.assertEqual(p.pages, 3)\n        self.assertEqual(p.number, 2)\n        self.assertEqual(len(p.items), 10)\n        self.assertTrue(p.has_next)\n\n        # Check the last page (page 3)\n        p3 = paginate(list(range(25)), 3)\n        self.assertEqual(p3.number, 3)\n        self.assertEqual(p3.items, list(range(20, 25)))\n        self.assertFalse(p3.has_next)\n\n    def test_out_of_bounds_high(self):\n        # Asking for page 5 when only 3 exist should return page 3\n        p = paginate(list(range(25)), 5)\n        self.assertEqual(p.number, 3)\n        self.assertEqual(p.items, list(range(20, 25)))\n\n    def test_out_of_bounds_low(self):\n        # Asking for page 0 or -1 should return page 1\n        p = paginate(list(range(25)), 0)\n        self.assertEqual(p.number, 1)\n        self.assertEqual(p.items, list(range(0, 10)))\n\n    def test_bad_size(self):\n        with self.assertRaises(ValueError):\n            paginate([], size=0)\n"
+   }
+  ]
+ },
+ {
+  "task": "rate-limiter",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:22:32.543Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 1085,
+  "seconds": 13,
+  "changes": [
+   {
+    "path": "src/limiter.js",
+    "before": "export class RateLimiter {\n  constructor({ max, windowMs, now = Date.now }) {\n    this.max = max;\n    this.windowMs = windowMs;\n    this.now = now;\n    this.log = new Map();\n  }\n\n  check(user) {\n    const t = this.now();\n    const recent = (this.log.get(user) || []).filter(x => t - x < this.windowMs);\n    recent.push(t);\n    this.log.set(user, recent);\n    const allowed = recent.length <= this.max;\n    return { allowed, remaining: Math.max(0, this.max - recent.length), retryAfter: allowed ? 0 : this.windowMs };\n  }\n}\n",
+    "after": "export class RateLimiter {\n  constructor({ max, windowMs, now = Date.now }) {\n    this.max = max;\n    this.windowMs = windowMs;\n    this.now = now;\n    this.log = new Map();\n  }\n\n  check(user) {\n    const t = this.now();\n    let recent = (this.log.get(user) || []).filter(x => t - x < this.windowMs);\n    \n    const allowed = recent.length < this.max;\n\n    if (allowed) {\n      recent.push(t);\n      this.log.set(user, recent);\n    } else {\n      // Even if not allowed, we update the log to prune expired entries\n      this.log.set(user, recent);\n    }\n\n    let retryAfter = 0;\n    if (!allowed && recent.length > 0) {\n      // The next time a slot opens is when the oldest request in the window expires\n      const oldest = recent[0];\n      const expiry = oldest + this.windowMs;\n      retryAfter = Math.max(0, expiry - t);\n    }\n\n    return { \n      allowed, \n      remaining: Math.max(0, this.max - recent.length), \n      retryAfter \n    };\n  }\n}\n"
+   },
+   {
+    "path": "test/limiter.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { RateLimiter } from '../src/limiter.js';\n\ntest('blocks over the limit, per user', () => {\n  const l = new RateLimiter({ max: 2, windowMs: 1000, now: () => 0 });\n  assert.deepEqual(l.check('a'), { allowed: true, remaining: 1, retryAfter: 0 });\n  assert.equal(l.check('a').allowed, true);\n  assert.equal(l.check('a').allowed, false);\n  assert.equal(l.check('b').allowed, true);\n});\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { RateLimiter } from '../src/limiter.js';\n\ntest('blocks over the limit, per user', () => {\n  const l = new RateLimiter({ max: 2, windowMs: 1000, now: () => 0 });\n  assert.deepEqual(l.check('a'), { allowed: true, remaining: 1, retryAfter: 0 });\n  assert.deepEqual(l.check('a'), { allowed: true, remaining: 0, retryAfter: 0 });\n  assert.deepEqual(l.check('a'), { allowed: false, remaining: 0, retryAfter: 1000 });\n  assert.deepEqual(l.check('b'), { allowed: true, remaining: 1, retryAfter: 0 });\n});\n\ntest('unblocks after window expires', () => {\n  let currentTime = 0;\n  const l = new RateLimiter({ max: 1, windowMs: 1000, now: () => currentTime });\n\n  // First request allowed\n  assert.strictEqual(l.check('a').allowed, true);\n  // Second request blocked\n  assert.strictEqual(l.check('a').allowed, false);\n  assert.strictEqual(l.check('a').retryAfter, 1000);\n\n  // Advance time halfway\n  currentTime = 500;\n  assert.strictEqual(l.check('a').allowed, false);\n  assert.strictEqual(l.check('a').retryAfter, 500);\n\n  // Advance time past window\n  currentTime = 1100;\n  assert.strictEqual(l.check('a').allowed, true);\n});\n\ntest('only allowed requests count towards limit', () => {\n  let currentTime = 0;\n  const l = new RateLimiter({ max: 1, windowMs: 1000, now: () => currentTime });\n\n  // Request 1: Allowed\n  l.check('a'); \n  \n  // Request 2: Blocked (at t=100)\n  currentTime = 100;\n  l.check('a'); \n\n  // Request 3: Blocked (at t=200)\n  currentTime = 200;\n  l.check('a');\n\n  // Even though we hit it 3 times, the window should only contain the 1st request\n  // because the 2nd and 3rd were rejected.\n  // At t=1100, the 1st request (t=0) expires.\n  currentTime = 1100;\n  assert.strictEqual(l.check('a').allowed, true);\n});\n"
+   }
+  ]
+ },
+ {
+  "task": "shared-basket",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:22:45.536Z",
+  "solved": false,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 4,
+   "failed": 1
+  },
+  "steps": 1,
+  "tokens": 296,
+  "seconds": 4,
+  "changes": [
+   {
+    "path": "shop/basket.py",
+    "before": "class Basket:\n    def __init__(self, owner, items=[]):\n        self.owner = owner\n        self._items = items\n\n    def add(self, name, qty=1):\n        for item in self._items:\n            if item['name'] == name:\n                item['qty'] += qty\n                return\n        self._items.append({'name': name, 'qty': qty})\n\n    def items(self):\n        return self._items\n\n    def count(self):\n        return sum(i['qty'] for i in self._items)\n",
+    "after": "class Basket:\n    def __init__(self, owner, items=None):\n        self.owner = owner\n        self._items = items if items is not None else []\n\n    def add(self, name, qty=1):\n        for item in self._items:\n            if item['name'] == name:\n                item['qty'] += qty\n                return\n        self._items.append({'name': name, 'qty': qty})\n\n    def items(self):\n        return list(self._items)\n\n    def count(self):\n        return sum(i['qty'] for i in self._items)\n"
+   }
+  ]
+ },
+ {
+  "task": "template-defaults",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:22:49.170Z",
+  "solved": false,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 7,
+   "failed": 3
+  },
+  "steps": 1,
+  "tokens": 2537,
+  "seconds": 30,
+  "changes": [
+   {
+    "path": "mailer/template.py",
+    "before": "import html\nimport re\n\nTAG = re.compile(r'\\{\\{\\s*(\\w+)\\s*\\}\\}')\n\n\nclass MissingVariable(KeyError):\n    pass\n\n\ndef render(template, values):\n    def fill(match):\n        name = match.group(1)\n        if name not in values:\n            raise MissingVariable(name)\n        return html.escape(str(values[name]))\n\n    return TAG.sub(fill, template)\n",
+    "after": "import html\nimport re\n\n# Matches {{ name }} or {{ name | default: \"fallback\" }}\nTAG = re.compile(r'\\{\\{\\s*(\\w+)(?:\\s*\\|\\s*default:\\s*\"([^\"]*)\"\\s*)?\\}\\}')\n\n\nclass MissingVariable(KeyError):\n    pass\n\n\ndef render(template, values):\n    def fill(match):\n        name = match.group(1)\n        fallback = match.group(2)\n        has_fallback_syntax = match.group(2) is not None\n\n        if name not in values:\n            if has_fallback_syntax:\n                return html.escape(fallback)\n            raise MissingVariable(name)\n\n        val = values[name]\n\n        # If the value is \"empty\" (None or empty string)\n        if val is None or val == \"\":\n            if has_fallback_syntax:\n                return html.escape(fallback)\n            return \"\"\n\n        return html.escape(str(val))\n\n    return TAG.sub(fill, template)\n"
+   },
+   {
+    "path": "tests/test_template.py",
+    "before": "import unittest\nfrom mailer.template import render, MissingVariable\n\n\nclass TemplateTest(unittest.TestCase):\n    def test_fill(self):\n        self.assertEqual(render('Hi {{ name }}!', {'name': '<Ada>'}), 'Hi &lt;Ada&gt;!')\n\n    def test_missing(self):\n        with self.assertRaises(MissingVariable):\n            render('{{ name }}', {})\n",
+    "after": "import unittest\nfrom mailer.template import render, MissingVariable\n\n\nclass TemplateTest(unittest.TestCase):\n    def test_fill(self):\n        self.assertEqual(render('Hi {{ name }}!', {'name': '<Ada>'}), 'Hi &lt;Ada&gt;!')\n\n    def test_missing(self):\n        with self.assertRaises(MissingVariable):\n            render('{{ name }}', {})\n\n    def test_fallback_missing(self):\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {}), 'Hi friend!')\n        self.assertEqual(render('Hi {{ name | default: \"<b>friend</b>\" }}!', {}), 'Hi &lt;b&gt;friend&lt;/b&gt;!')\n\n    def test_fallback_empty(self):\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {'name': ''}), 'Hi friend!')\n        self.assertEqual(render('Hi {{ name | default: \"friend\" }}!', {'name': None}), 'Hi friend!')\n\n    def test_empty_no_fallback(self):\n        self.assertEqual(render('Hi {{ name }}!', {'name': ''}), 'Hi !')\n        self.assertEqual(render('Hi {{ name }}!', {'name': None}), 'Hi !')\n\n    def test_normal_value_no_fallback(self):\n        self.assertEqual(render('Hi {{ name }}!', {'name': 'Bob'}), 'Hi Bob!')\n"
+   }
+  ]
+ },
+ {
+  "task": "url-router",
+  "model": "gemma4:26b-nvfp4",
+  "mode": "oneshot",
+  "think": false,
+  "run": 1,
+  "at": "2026-12-29T15:23:18.900Z",
+  "solved": true,
+  "verdict": null,
+  "reason": "",
+  "stopped": "",
+  "hidden": {
+   "total": 3,
+   "failed": 0
+  },
+  "steps": 1,
+  "tokens": 831,
+  "seconds": 9,
+  "changes": [
+   {
+    "path": "src/match.js",
+    "before": "export const split = path => path.split('?')[0].split('/').filter(Boolean);\n\nexport function match(pattern, path) {\n  const a = split(pattern), b = split(path);\n  if (a.length !== b.length) return null;\n  const params = {};\n  for (let i = 0; i < a.length; i++) {\n    if (a[i].startsWith(':')) params[a[i].slice(1)] = b[i];\n    else if (a[i] !== b[i]) return null;\n  }\n  return params;\n}\n",
+    "after": "export const split = path => path.split('?')[0].split('/').filter(Boolean);\n\nexport function match(pattern, path) {\n  const a = split(pattern), b = split(path);\n  if (a.length !== b.length) return null;\n  const params = {};\n  for (let i = 0; i < a.length; i++) {\n    if (a[i].startsWith(':')) {\n      params[a[i].slice(1)] = decodeURIComponent(b[i]);\n    } else if (a[i] !== b[i]) {\n      return null;\n    }\n  }\n  return params;\n}\n"
+   },
+   {
+    "path": "src/router.js",
+    "before": "import { match } from './match.js';\n\nexport class Router {\n  routes = [];\n\n  add(pattern, handler) {\n    this.routes.push({ pattern, handler });\n    return this;\n  }\n\n  resolve(path) {\n    for (const r of this.routes) {\n      const params = match(r.pattern, path);\n      if (params) return { handler: r.handler, params };\n    }\n    return null;\n  }\n}\n",
+    "after": "import { match } from './match.js';\n\nexport class Router {\n  routes = [];\n\n  add(pattern, handler) {\n    this.routes.push({ pattern, handler });\n    return this;\n  }\n\n  resolve(path) {\n    // Sort routes so that patterns without parameters come before patterns with parameters.\n    // This ensures fixed paths win over parameter paths regardless of registration order.\n    const sortedRoutes = [...this.routes].sort((a, b) => {\n      const aHasParam = a.pattern.includes(':');\n      const bHasParam = b.pattern.includes(':');\n      if (aHasParam && !bHasParam) return 1;\n      if (!aHasParam && bHasParam) return -1;\n      return 0;\n    });\n\n    for (const r of sortedRoutes) {\n      const params = match(r.pattern, path);\n      if (params) return { handler: r.handler, params };\n    }\n    return null;\n  }\n}\n"
+   },
+   {
+    "path": "test/router.test.js",
+    "before": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Router } from '../src/router.js';\n\ntest('params', () => {\n  const r = new Router().add('/users/:id', 'show');\n  assert.deepEqual(r.resolve('/users/7?x=1'), { handler: 'show', params: { id: '7' } });\n  assert.equal(r.resolve('/nope'), null);\n});\n",
+    "after": "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport { Router } from '../src/router.js';\n\ntest('params', () => {\n  const r = new Router().add('/users/:id', 'show');\n  assert.deepEqual(r.resolve('/users/7?x=1'), { handler: 'show', params: { id: '7' } });\n  assert.equal(r.resolve('/nope'), null);\n});\n\ntest('fixed paths win over parameters', () => {\n  const r = new Router()\n    .add('/users/:id', 'show_profile')\n    .add('/users/new', 'show_signup');\n  \n  // Should hit 'show_signup' even though it was added second\n  assert.deepEqual(r.resolve('/users/new'), { handler: 'show_signup', params: {} });\n  // Should hit 'show_profile'\n  assert.deepEqual(r.resolve('/users/123'), { handler: 'show_profile', params: { id: '123' } });\n});\n\ntest('decodes url parameters', () => {\n  const r = new Router().add('/search/:query', 'search');\n  assert.deepEqual(r.resolve('/search/hello%20world'), { handler: 'search', params: { query: 'hello world' } });\n});\n"
+   }
+  ]
+ }
+]

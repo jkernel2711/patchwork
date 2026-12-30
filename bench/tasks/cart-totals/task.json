@@ -1,0 +1,6 @@
+{
+  "title": "Checkout total is wrong with a coupon",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "Customers with a percentage coupon are being charged too much tax. Tax should be worked out on the price after the coupon, not before. Also a coupon bigger than the order must never make the total negative."
+}

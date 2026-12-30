@@ -1,0 +1,6 @@
+{
+  "title": "Some listeners randomly miss events",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "When a listener is registered with once(), the listener registered right after it does not get called for that event. Also off() does not work for listeners that were added with once()."
+}

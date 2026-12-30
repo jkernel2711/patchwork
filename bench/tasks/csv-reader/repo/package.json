@@ -1,0 +1,7 @@
+{
+  "name": "csv-reader",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

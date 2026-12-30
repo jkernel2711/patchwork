@@ -1,0 +1,6 @@
+{
+  "title": "New customers see someone else's items",
+  "lang": "Python",
+  "kind": "bug",
+  "request": "A brand new customer opened their basket and it already had items from another customer in it. Also, changing the list we get back from items() changes the basket itself, which should not be possible."
+}

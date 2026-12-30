@@ -1,0 +1,6 @@
+{
+  "title": "Import breaks on quoted cells",
+  "lang": "JavaScript",
+  "kind": "bug",
+  "request": "Importing a spreadsheet export breaks when a cell contains a comma, a line break or a quotation mark. Cells like that are wrapped in double quotes, and a quote inside is written twice. Files from Windows end lines with CRLF and leave a stray character on the last column."
+}

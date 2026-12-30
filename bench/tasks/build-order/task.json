@@ -1,0 +1,6 @@
+{
+  "title": "False \"circular dependency\" error",
+  "lang": "Python",
+  "kind": "bug",
+  "request": "Installing \"app\" fails with a circular dependency error, but there is no circle: app needs web and db, and both of those need core. Real circles must still be reported, and each package should be listed only once, after the things it needs."
+}

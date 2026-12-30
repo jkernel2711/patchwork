@@ -1,0 +1,6 @@
+{
+  "title": "Add fallback values to email templates",
+  "lang": "Python",
+  "kind": "feature",
+  "request": "Add fallbacks to our templates: {{ name | default: \"friend\" }} should use the text in quotes when name is missing or empty. A missing variable without a fallback must still raise MissingVariable. Fallback text must be HTML-escaped like every other value."
+}

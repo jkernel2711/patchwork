@@ -1,0 +1,7 @@
+{
+  "name": "rate-limiter",
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

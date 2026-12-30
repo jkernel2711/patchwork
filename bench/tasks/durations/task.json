@@ -1,0 +1,6 @@
+{
+  "title": "Accept times like 1h30m",
+  "lang": "Python",
+  "kind": "feature",
+  "request": "parse_duration only understands a single unit such as \"90m\". Make it accept combined values like \"1h30m\" and \"2d 4h\", with optional spaces. Anything it cannot fully understand, such as \"1h30\", \"5x\" or an empty string, must raise ValueError."
+}
